@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LMS - Student Dashboard</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <header>
+        <div class="logo">LMS Student Portal</div>
+        <div class="nav-actions">
+            <span id="user-info" style="font-weight: 500;"></span>
+            <button id="theme-toggle" class="btn" style="padding: 0.5rem; background: transparent; color: var(--text-color);">🌙 Dark Mode</button>
+            <button onclick="logout()" class="btn btn-danger" style="padding: 0.5rem 1rem;">Logout</button>
+        </div>
+    </header>
+    <div class="container">
+        <div class="dashboard-grid" style="grid-template-columns: 2fr 1fr;">
+            <!-- Catalog Section -->
+            <div class="card">
+                <div style="display: flex; gap: 1rem; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap;">
+                    <h3 style="margin: 0;">Library Catalog</h3>
+                    <input type="text" id="searchInput" placeholder="Search by title, author, isbn..." style="margin-bottom: 0; flex: 1; min-width: 200px;">
+                </div>
+                <div class="table-responsive" style="max-height: 500px; overflow-y: auto;">
+                    <table id="booksTable"></table>
+                </div>
+            </div>
+            
+            <!-- History Section -->
+            <div class="card">
+                <h3 style="margin-bottom: 1.5rem;">My Borrowing History</h3>
+                <div class="table-responsive" style="max-height: 500px; overflow-y: auto;">
+                    <table id="historyTable"></table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/js/api.js"></script>
+    <script src="/js/app.js"></script>
+    <script>
+        const user = checkAuth('student');
+
+        // Debounce search input for better UX
+        let debounceTimer;
+
+        async function loadBooks(search = '') {
+            try {
+                const books = await fetchAPI(`/books?search=${search}`);
+                renderTable('booksTable', ['Title', 'Author', 'Category', 'Available'], books, (row) => {
+                    const disabled = row.available_copies <= 0 ? 'disabled' : '';
+                    const btnClass = row.available_copies <= 0 ? 'btn' : 'btn-primary';
+                    const btnStyle = row.available_copies <= 0 ? 'opacity: 0.5; background: var(--text-muted); color: white;' : '';
+                    return `<button class="btn ${btnClass}" style="padding: 0.4rem 0.8rem; font-size: 0.85rem; ${btnStyle}" onclick="reserveBook(${row.id})" ${disabled}>
+                        ${row.available_copies > 0 ? 'Reserve' : 'Unavailable'}
+                    </button>`;
+                });
+            } catch(e) { console.error('Error loading books:', e); }
+        }
+
+        async function loadHistory() {
+            try {
+                const history = await fetchAPI(`/transactions/history/${user.id}`);
+                renderTable('historyTable', ['Book Title', 'Action', 'Status', 'Date'], history.map(h => ({
+                    book_title: h.title,
+                    action: h.action.charAt(0).toUpperCase() + h.action.slice(1),
+                    status: h.status.charAt(0).toUpperCase() + h.status.slice(1),
+                    date: new Date(h.issue_date).toLocaleDateString()
+                })));
+            } catch(e) { console.error('Error loading history:', e); }
+        }
+
+        async function reserveBook(bookId) {
+            if(!confirm('Reserve this book? Please pick it up from the library within 24 hours.')) return;
+            try {
+                await fetchAPI('/transactions/reserve', 'POST', { user_id: user.id, book_id: bookId });
+                alert('Success! Book reserved.');
+                loadBooks(document.getElementById('searchInput').value);
+            } catch(e) { alert(e.message); }
+        }
+
+        document.getElementById('searchInput').addEventListener('input', (e) => {
+            clearTimeout(debounceTimer);
+            debounceTimer = setTimeout(() => {
+                loadBooks(e.target.value);
+            }, 300); // 300ms debounce
+        });
+
+        loadBooks();
+        loadHistory();
+    </script>
+</body>
+</html>

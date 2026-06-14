@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LMS - Staff Dashboard</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <header>
+        <div class="logo">LMS Staff Interface</div>
+        <div class="nav-actions">
+            <span id="user-info" style="font-weight: 500;"></span>
+            <button id="theme-toggle" class="btn" style="padding: 0.5rem; background: transparent; color: var(--text-color);">🌙 Dark Mode</button>
+            <button onclick="logout()" class="btn btn-danger" style="padding: 0.5rem 1rem;">Logout</button>
+        </div>
+    </header>
+    <div class="container">
+        <div class="dashboard-grid" style="grid-template-columns: 1fr 1fr;">
+            <div class="card">
+                <h3 style="margin-bottom: 1rem; color: var(--primary-color);">Issue Book</h3>
+                <p style="color: var(--text-muted); margin-bottom: 1rem; font-size: 0.9rem;">Issue a book to a student. Book status must be available.</p>
+                <form id="issueForm">
+                    <input type="number" id="i-userId" placeholder="Student ID" required>
+                    <input type="number" id="i-bookId" placeholder="Book ID" required>
+                    <button type="submit" class="btn btn-primary" style="width: 100%;">Process Issuance</button>
+                </form>
+            </div>
+            <div class="card">
+                <h3 style="margin-bottom: 1rem; color: var(--secondary-color);">Return Book</h3>
+                <p style="color: var(--text-muted); margin-bottom: 1rem; font-size: 0.9rem;">Process a book return and calculate any applicable fines.</p>
+                <form id="returnForm">
+                    <input type="number" id="r-transId" placeholder="Transaction ID" required>
+                    <button type="submit" class="btn btn-success" style="width: 100%;">Process Return</button>
+                </form>
+                <div id="fineAlert" style="margin-top: 1rem; padding: 1rem; border-radius: 8px; display: none; font-weight: 600;"></div>
+            </div>
+        </div>
+        
+        <div class="card">
+            <h3 style="margin-bottom: 1rem;">Active Borrowings</h3>
+            <div class="table-responsive">
+                <table id="activeTable"></table>
+            </div>
+        </div>
+    </div>
+
+    <script src="/js/api.js"></script>
+    <script src="/js/app.js"></script>
+    <script>
+        checkAuth('staff');
+
+        async function loadActive() {
+            try {
+                const txs = await fetchAPI('/transactions/active');
+                renderTable('activeTable', ['Trans ID', 'Student Name', 'Book Title', 'Action Date', 'Due Date'], txs.map(t => ({
+                    trans_id: t.id,
+                    student_name: t.student_name,
+                    book_title: t.title,
+                    action_date: new Date(t.issue_date).toLocaleDateString(),
+                    due_date: new Date(t.due_date).toLocaleDateString()
+                })));
+            } catch(e) { console.error(e); }
+        }
+
+        document.getElementById('issueForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const payload = {
+                user_id: parseInt(document.getElementById('i-userId').value),
+                book_id: parseInt(document.getElementById('i-bookId').value)
+            };
+            try {
+                const res = await fetchAPI('/transactions/issue', 'POST', payload);
+                alert(`SUCCESS! Book issued. Due Date: ${new Date(res.dueDate).toLocaleDateString()}`);
+                e.target.reset();
+                loadActive();
+            } catch(err) { alert(err.message); }
+        });
+
+        document.getElementById('returnForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const txId = parseInt(document.getElementById('r-transId').value);
+            try {
+                const res = await fetchAPI('/transactions/return', 'POST', { transaction_id: txId });
+                const alertEl = document.getElementById('fineAlert');
+                alertEl.style.display = 'block';
+                
+                if(res.fine > 0) {
+                    alertEl.textContent = `Returned successfully. Late fine collected: ₹${res.fine.toFixed(2)}`;
+                    alertEl.style.backgroundColor = 'rgba(231, 76, 60, 0.1)';
+                    alertEl.style.color = 'var(--danger-color)';
+                } else {
+                    alertEl.textContent = `Returned successfully. No fine applicable.`;
+                    alertEl.style.backgroundColor = 'rgba(46, 204, 113, 0.1)';
+                    alertEl.style.color = 'var(--secondary-color)';
+                }
+                
+                e.target.reset();
+                loadActive();
+            } catch(err) { alert(err.message); }
+        });
+
+        loadActive();
+    </script>
+</body>
+</html>

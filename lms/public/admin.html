@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LMS - Admin Dashboard</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+    <header>
+        <div class="logo">LMS Admin</div>
+        <div class="nav-actions">
+            <span id="user-info" style="font-weight: 500;"></span>
+            <button id="theme-toggle" class="btn" style="padding: 0.5rem; background: transparent; color: var(--text-color);">🌙 Dark Mode</button>
+            <button onclick="logout()" class="btn btn-danger" style="padding: 0.5rem 1rem;">Logout</button>
+        </div>
+    </header>
+    <div class="container">
+        <div class="dashboard-grid">
+            <div class="card stat-card">
+                <h3>Total Books</h3>
+                <p id="stat-total">0</p>
+            </div>
+            <div class="card stat-card">
+                <h3>Available Books</h3>
+                <p id="stat-avail">0</p>
+            </div>
+            <div class="card stat-card">
+                <h3>Issued Books</h3>
+                <p id="stat-issued">0</p>
+            </div>
+            <div class="card stat-card">
+                <h3>Total Students</h3>
+                <p id="stat-students">0</p>
+            </div>
+        </div>
+
+        <div class="dashboard-grid" style="grid-template-columns: 1fr 2fr;">
+            <div class="card">
+                <h3 style="margin-bottom: 1.5rem;">Library Statistics</h3>
+                <canvas id="statsChart"></canvas>
+            </div>
+            <div class="card">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                    <h3>Manage Books</h3>
+                    <button class="btn btn-primary" onclick="document.getElementById('addBookModal').classList.add('active')">+ Add Book</button>
+                </div>
+                <div class="table-responsive" style="max-height: 400px; overflow-y: auto;">
+                    <table id="booksTable"></table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add Book Modal -->
+    <div id="addBookModal" class="modal">
+        <div class="modal-content">
+            <h2 style="margin-bottom: 1.5rem;">Add New Book</h2>
+            <form id="addBookForm">
+                <input type="text" id="b-title" placeholder="Book Title" required>
+                <input type="text" id="b-author" placeholder="Author Name" required>
+                <input type="text" id="b-isbn" placeholder="ISBN Number" required>
+                <input type="text" id="b-category" placeholder="Category (e.g., Fiction, Science)" required>
+                <input type="number" id="b-copies" placeholder="Total Copies" min="1" value="1" required>
+                <div style="display: flex; gap: 1rem; margin-top: 1.5rem;">
+                    <button type="button" class="btn" style="flex: 1; border: 1px solid var(--border-color); background: transparent; color: var(--text-color);" onclick="document.getElementById('addBookModal').classList.remove('active')">Cancel</button>
+                    <button type="submit" class="btn btn-primary" style="flex: 1;">Save Book</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script src="/js/api.js"></script>
+    <script src="/js/app.js"></script>
+    <script>
+        const user = checkAuth('admin');
+        let statsChartInstance = null;
+
+        async function loadDashboard() {
+            try {
+                const stats = await fetchAPI('/stats');
+                document.getElementById('stat-total').textContent = stats.totalBooks;
+                document.getElementById('stat-avail').textContent = stats.availableBooks;
+                document.getElementById('stat-issued').textContent = stats.issuedBooks;
+                document.getElementById('stat-students').textContent = stats.totalStudents;
+
+                // Render Chart
+                const ctx = document.getElementById('statsChart').getContext('2d');
+                if(statsChartInstance) {
+                    statsChartInstance.destroy();
+                }
+                
+                // Fetch colors based on theme
+                const themeDataColor = document.body.getAttribute('data-theme') === 'dark' ? '#f8fafc' : '#2c3e50';
+
+                statsChartInstance = new Chart(ctx, {
+                    type: 'doughnut',
+                    data: {
+                        labels: ['Available', 'Issued', 'Reserved'],
+                        datasets: [{
+                            data: [stats.availableBooks, stats.issuedBooks, stats.reservedBooks],
+                            backgroundColor: ['#2ecc71', '#e74c3c', '#f1c40f'],
+                            borderWidth: 0,
+                            hoverOffset: 4
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        plugins: {
+                            legend: { 
+                                position: 'bottom',
+                                labels: { color: themeDataColor, padding: 20 } 
+                            }
+                        },
+                        cutout: '70%'
+                    }
+                });
+
+                // Load Books List
+                const books = await fetchAPI('/books');
+                renderTable('booksTable', ['ID', 'Title', 'Author', 'Copies'], books, (row) => {
+                    return `<button class="btn btn-danger" style="padding: 0.4rem 0.8rem; font-size: 0.85rem;" onclick="deleteBook(${row.id})">Delete</button>`;
+                });
+
+            } catch(e) { console.error('Dashboard Load Error:', e); }
+        }
+
+        async function deleteBook(id) {
+            if(!confirm('Are you sure you want to delete this book? This will also remove associated transactions and reservations.')) return;
+            try {
+                await fetchAPI(`/books/${id}`, 'DELETE');
+                loadDashboard();
+            } catch(e) { alert(e.message); }
+        }
+
+        document.getElementById('addBookForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const payload = {
+                title: document.getElementById('b-title').value,
+                author: document.getElementById('b-author').value,
+                isbn: document.getElementById('b-isbn').value,
+                category: document.getElementById('b-category').value,
+                total_copies: parseInt(document.getElementById('b-copies').value)
+            };
+            try {
+                await fetchAPI('/books', 'POST', payload);
+                document.getElementById('addBookModal').classList.remove('active');
+                e.target.reset();
+                loadDashboard();
+            } catch(err) { alert(err.message); }
+        });
+
+        // Add event listener to re-render chart on theme toggle so legend color updates
+        document.getElementById('theme-toggle').addEventListener('click', () => {
+            setTimeout(loadDashboard, 50); // Small delay to let DOM update theme attribute
+        });
+
+        loadDashboard();
+    </script>
+</body>
+</html>
